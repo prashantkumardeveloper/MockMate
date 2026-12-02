@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, type Schema } from "@google/genai";
+import { ApiError, GoogleGenAI, Type, type Schema } from "@google/genai";
 import {
   generatedQuestionSchema,
   interviewSummaryFeedbackSchema,
@@ -14,16 +14,153 @@ import type {
   ResumeAnalysis,
 } from "@/types";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+/**
+ * Verified active Gemini Flash models from @google/genai v3.6+ and ai.google.dev
+ * (replacing retired gemini-2.5-* models which return 404 for newer keys).
+ */
+export const VERIFIED_GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
+] as const;
+
+const MODEL_CACHE_TTL_MS = 15 * 60 * 1000;
+let cachedResolvedModel: { name: string; expiresAt: number } | null = null;
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
       "GEMINI_API_KEY environment variable is missing. Configure it in .env.local or your deployment settings."
     );
   }
   return new GoogleGenAI({ apiKey });
+}
+
+export function getSafeErrorSummary(error: unknown): {
+  name: string;
+  status?: number;
+  message: string;
+} {
+  const rawName = error instanceof Error ? error.name : "UnknownError";
+  const rawStatus =
+    error instanceof ApiError
+      ? error.status
+      : typeof (error as { status?: unknown })?.status === "number"
+        ? (error as { status: number }).status
+        : undefined;
+  const rawMessage =
+    error instanceof Error ? error.message : "Unexpected error";
+
+  // Redact any API key or query token before logging
+  const sanitized = rawMessage
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED_KEY]")
+    .replace(/([?&]key=)[^&\s"']+/gi, "$1[REDACTED]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[REDACTED]")
+    .slice(0, 300);
+
+  return {
+    name: rawName,
+    ...(rawStatus !== undefined ? { status: rawStatus } : {}),
+    message: sanitized,
+  };
+}
+
+function isModelNotFoundError(error: unknown): boolean {
+  if (error instanceof ApiError && error.status === 404) {
+    return true;
+  }
+  const status = (error as { status?: unknown })?.status;
+  if (status === 404) {
+    return true;
+  }
+  if (error instanceof Error) {
+    return /\b404\b|not found|no longer available/i.test(error.message);
+  }
+  return false;
+}
+
+function normalizeModelId(name: string): string {
+  return name.replace(/^models\//, "").trim();
+}
+
+function isEligibleTextJsonModel(modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  if (!lower.startsWith("gemini-")) return false;
+  if (lower.startsWith("gemini-1.")) {
+    return false;
+  }
+  const blockedFragments = [
+    "-tts",
+    "-image",
+    "-transcribe",
+    "-live",
+    "-robotics",
+    "embedding",
+    "lyria",
+    "imagen",
+    "veo",
+  ];
+  return !blockedFragments.some((frag) => lower.includes(frag));
+}
+
+async function discoverCompatibleModels(ai: GoogleGenAI): Promise<string[]> {
+  const discovered: string[] = [];
+  try {
+    const pager = await ai.models.list();
+    for await (const entry of pager) {
+      if (!entry.name) continue;
+      const modelId = normalizeModelId(entry.name);
+      const supportsGenerate =
+        !entry.supportedActions ||
+        entry.supportedActions.includes("generateContent");
+      if (supportsGenerate && isEligibleTextJsonModel(modelId)) {
+        discovered.push(modelId);
+      }
+    }
+  } catch (listError) {
+    console.warn("[Gemini] Model discovery failed:", getSafeErrorSummary(listError));
+    return [];
+  }
+
+  // Prefer stable Flash models over preview/pro variants
+  const priorityOrder = [
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-flash-latest",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+  ];
+
+  return discovered.sort((a, b) => {
+    const idxA = priorityOrder.indexOf(a);
+    const idxB = priorityOrder.indexOf(b);
+    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+    if (idxA !== -1) return -1;
+    if (idxB !== -1) return 1;
+    const aFlash = a.includes("flash") ? 0 : 1;
+    const bFlash = b.includes("flash") ? 0 : 1;
+    return aFlash - bFlash;
+  });
+}
+
+function getInitialCandidateModels(): string[] {
+  const candidates: string[] = [];
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  if (envModel) {
+    candidates.push(normalizeModelId(envModel));
+  }
+  if (cachedResolvedModel && cachedResolvedModel.expiresAt > Date.now()) {
+    candidates.push(cachedResolvedModel.name);
+  }
+  for (const model of VERIFIED_GEMINI_MODELS) {
+    candidates.push(model);
+  }
+  return Array.from(new Set(candidates));
 }
 
 async function generateStructuredJson<T>(options: {
@@ -34,35 +171,92 @@ async function generateStructuredJson<T>(options: {
   parse: (raw: unknown) => T;
 }): Promise<T> {
   const ai = getGeminiClient();
-  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+  const tried = new Set<string>();
+  let lastError: unknown = null;
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: options.prompt,
-    config: {
-      temperature: options.temperature,
-      responseMimeType: "application/json",
-      responseSchema: options.schema,
-    },
-  });
+  const tryModels = async (modelList: string[]): Promise<T | null> => {
+    for (const model of modelList) {
+      if (tried.has(model)) continue;
+      tried.add(model);
 
-  const text = response.text;
-  if (!text) {
-    throw new Error(
-      `Gemini returned an empty response during ${options.contextLabel}.`
-    );
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: options.prompt,
+          config: {
+            temperature: options.temperature,
+            responseMimeType: "application/json",
+            responseSchema: options.schema,
+          },
+        });
+
+        const text = response.text;
+        if (!text) {
+          throw new Error(
+            `Gemini returned an empty response during ${options.contextLabel}.`
+          );
+        }
+
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(text);
+        } catch {
+          throw new Error(
+            `Gemini returned invalid JSON during ${options.contextLabel}.`
+          );
+        }
+
+        const result = options.parse(parsedJson);
+        cachedResolvedModel = {
+          name: model,
+          expiresAt: Date.now() + MODEL_CACHE_TTL_MS,
+        };
+        return result;
+      } catch (error) {
+        lastError = error;
+        const safe = getSafeErrorSummary(error);
+        console.error("[Gemini] generateContent failed", {
+          context: options.contextLabel,
+          model,
+          status: safe.status,
+          errorName: safe.name,
+          message: safe.message,
+        });
+
+        if (isModelNotFoundError(error)) {
+          if (cachedResolvedModel?.name === model) {
+            cachedResolvedModel = null;
+          }
+          continue;
+        }
+
+        throw error;
+      }
+    }
+    return null;
+  };
+
+  // 1. Try configured / cached / verified current Gemini models
+  const initialResult = await tryModels(getInitialCandidateModels());
+  if (initialResult !== null) {
+    return initialResult;
   }
 
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(text);
-  } catch {
-    throw new Error(
-      `Gemini returned invalid JSON during ${options.contextLabel}.`
-    );
+  // 2. If all initial candidates returned 404, query available models for this API key
+  const discoveredModels = await discoverCompatibleModels(ai);
+  if (discoveredModels.length > 0) {
+    const discoveredResult = await tryModels(discoveredModels);
+    if (discoveredResult !== null) {
+      return discoveredResult;
+    }
   }
 
-  return options.parse(parsedJson);
+  throw (
+    lastError ??
+    new Error(
+      `No compatible Gemini model available for ${options.contextLabel}.`
+    )
+  );
 }
 
 const resumeResponseSchema: Schema = {

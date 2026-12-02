@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
+import { getSafeErrorSummary } from "@/lib/gemini";
 import { PdfValidationError } from "@/lib/pdf";
 import {
   parseResumeFormData,
@@ -146,7 +147,7 @@ export async function POST(request: Request) {
       );
     }
 
-    console.error("Resume upload/analysis error:", error);
+    console.error("Resume upload/analysis error:", getSafeErrorSummary(error));
     const message =
       error instanceof Error && error.message.includes("GEMINI_API_KEY")
         ? "AI resume analysis is not configured. Missing GEMINI_API_KEY."

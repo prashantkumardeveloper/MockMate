@@ -2,7 +2,10 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
-import { evaluateAnswerWithGemini } from "@/lib/gemini";
+import {
+  evaluateAnswerWithGemini,
+  getSafeErrorSummary,
+} from "@/lib/gemini";
 import { serializeInterview } from "@/lib/interview-service";
 import { submitAnswerSchema } from "@/lib/validators";
 import { Interview } from "@/models/Interview";
@@ -145,7 +148,10 @@ export async function POST(request: Request, context: RouteContext) {
         await interview.save();
       } catch (evalError) {
         // Answer is already persisted; /complete will retry evaluation if needed.
-        console.warn("Deferred answer evaluation to completion:", evalError);
+        console.warn(
+          "Deferred answer evaluation to completion:",
+          getSafeErrorSummary(evalError)
+        );
       }
     }
 
@@ -156,7 +162,10 @@ export async function POST(request: Request, context: RouteContext) {
       },
     });
   } catch (error) {
-    console.error("POST /api/interviews/[id]/answer error:", error);
+    console.error(
+      "POST /api/interviews/[id]/answer error:",
+      getSafeErrorSummary(error)
+    );
     return NextResponse.json(
       {
         success: false,

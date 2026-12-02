@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
+import { getSafeErrorSummary } from "@/lib/gemini";
 import { PdfValidationError } from "@/lib/pdf";
 import {
   parseResumeFormData,
@@ -150,7 +151,7 @@ export async function PUT(request: Request, context: RouteContext) {
       );
     }
 
-    console.error("PUT /api/resumes/[id] error:", error);
+    console.error("PUT /api/resumes/[id] error:", getSafeErrorSummary(error));
     return NextResponse.json(
       {
         success: false,

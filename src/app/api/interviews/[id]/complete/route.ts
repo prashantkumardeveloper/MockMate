@@ -5,6 +5,7 @@ import { connectDB } from "@/lib/db";
 import {
   evaluateAnswerWithGemini,
   generateInterviewReportWithGemini,
+  getSafeErrorSummary,
 } from "@/lib/gemini";
 import { serializeInterview } from "@/lib/interview-service";
 import { Interview } from "@/models/Interview";
@@ -148,7 +149,10 @@ export async function POST(_request: Request, context: RouteContext) {
       },
     });
   } catch (error) {
-    console.error("POST /api/interviews/[id]/complete error:", error);
+    console.error(
+      "POST /api/interviews/[id]/complete error:",
+      getSafeErrorSummary(error)
+    );
     const message =
       error instanceof Error && error.message.includes("GEMINI_API_KEY")
         ? "AI evaluation is not configured. Missing GEMINI_API_KEY."

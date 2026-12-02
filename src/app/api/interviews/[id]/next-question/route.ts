@@ -2,7 +2,10 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
-import { generateInterviewQuestionWithGemini } from "@/lib/gemini";
+import {
+  generateInterviewQuestionWithGemini,
+  getSafeErrorSummary,
+} from "@/lib/gemini";
 import {
   serializeInterview,
   serializeInterviewQuestion,
@@ -132,7 +135,10 @@ export async function POST(_request: Request, context: RouteContext) {
       },
     });
   } catch (error) {
-    console.error("POST /api/interviews/[id]/next-question error:", error);
+    console.error(
+      "POST /api/interviews/[id]/next-question error:",
+      getSafeErrorSummary(error)
+    );
     const message =
       error instanceof Error && error.message.includes("GEMINI_API_KEY")
         ? "AI question generation is not configured. Missing GEMINI_API_KEY."
