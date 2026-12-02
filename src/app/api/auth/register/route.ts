@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { connectDB } from "@/lib/db";
+import { connectDB, getSafeDbErrorSummary } from "@/lib/db";
 import { registerSchema } from "@/lib/validators";
 import { User } from "@/models/User";
 
@@ -76,17 +76,23 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Registration error:", error);
+    const safe = getSafeDbErrorSummary(error);
+    console.error("Registration error:", safe);
+    const isConnectionIssue =
+      safe.errorName === "MongooseServerSelectionError" ||
+      safe.errorName === "MongoServerSelectionError" ||
+      safe.errorName === "DbConfigurationError";
+
     return NextResponse.json(
       {
         success: false,
         error: {
-          code: "REGISTRATION_FAILED",
+          code: isConnectionIssue ? "DB_UNAVAILABLE" : "REGISTRATION_FAILED",
           message:
             "Unable to create your account right now. Verify database configuration and try again.",
         },
       },
-      { status: 500 }
+      { status: isConnectionIssue ? 503 : 500 }
     );
   }
 }

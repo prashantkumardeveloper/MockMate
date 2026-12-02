@@ -2,7 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { authConfig } from "@/auth.config";
-import { connectDB } from "@/lib/db";
+import { connectDB, getSafeDbErrorSummary } from "@/lib/db";
 import { loginSchema } from "@/lib/validators";
 import { User } from "@/models/User";
 import type { AuthProviderType } from "@/types";
@@ -22,7 +22,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
 
-        await connectDB();
+        try {
+          await connectDB();
+        } catch (error) {
+          console.error(
+            "Credentials authorize DB error:",
+            getSafeDbErrorSummary(error)
+          );
+          return null;
+        }
 
         const user = await User.findOne({ email: parsed.data.email }).select(
           "+passwordHash"
