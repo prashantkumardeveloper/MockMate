@@ -6,7 +6,9 @@ import {
   ArrowRight,
   BarChart3,
   FileText,
+  Mail,
   Mic,
+  Phone,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -192,6 +194,91 @@ export default function HomePage() {
           })}
         </section>
       </main>
+
+      {/* Footer with Contact & Support */}
+      <footer className="relative z-10 mt-12 border-t border-white/[0.08] bg-[#09090b]/85 backdrop-blur-xl">
+        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <div className="space-y-3 lg:col-span-5">
+              <Logo />
+              <p className="max-w-sm text-sm leading-relaxed text-zinc-400">
+                AI-powered resume intelligence, voice and text mock interviews,
+                and actionable performance feedback built for modern candidates.
+              </p>
+            </div>
+
+            <section
+              aria-labelledby="contact-support-heading"
+              className="lg:col-span-7"
+            >
+              <Card elevated className="border-indigo-500/20 bg-gradient-to-br from-[#141722]/90 via-[#11131a]/90 to-violet-950/20">
+                <CardContent className="space-y-4 p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2
+                      id="contact-support-heading"
+                      className="text-base font-semibold tracking-tight text-white"
+                    >
+                      Contact &amp; Support
+                    </h2>
+                    <Badge variant="accent">Support</Badge>
+                  </div>
+
+                  <p className="text-sm text-zinc-400">
+                    Questions, feedback, or technical assistance? Reach out
+                    directly.
+                  </p>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <a
+                      href="mailto:developer.prashant.kumar@gmail.com"
+                      className="group flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#0b0d13] p-3.5 transition-colors hover:border-indigo-500/40 hover:bg-indigo-500/[0.06]"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500/20 to-violet-500/20 text-indigo-300 ring-1 ring-indigo-500/30">
+                        <Mail className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+                          Support Email
+                        </p>
+                        <p className="truncate font-mono text-xs text-zinc-200 group-hover:text-indigo-300">
+                          developer.prashant.kumar@gmail.com
+                        </p>
+                      </div>
+                    </a>
+
+                    <a
+                      href="tel:+918102985206"
+                      className="group flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#0b0d13] p-3.5 transition-colors hover:border-violet-500/40 hover:bg-violet-500/[0.06]"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500/20 to-violet-500/20 text-violet-300 ring-1 ring-violet-500/30">
+                        <Phone className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+                          Support Mobile
+                        </p>
+                        <p className="truncate font-mono text-xs text-zinc-200 group-hover:text-violet-300">
+                          +91 8102985206
+                        </p>
+                      </div>
+                    </a>
+                  </div>
+                </CardContent>
+              </Card>
+            </section>
+          </div>
+
+          <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-white/[0.06] pt-6 text-xs text-zinc-500 sm:flex-row">
+            <p>MockMate — AI Mock Interview Platform</p>
+            <p className="font-medium text-zinc-300">
+              Developed by{" "}
+              <span className="bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent">
+                Prashant Kumar
+              </span>
+            </p>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
