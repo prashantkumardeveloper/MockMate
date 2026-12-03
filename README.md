@@ -209,10 +209,16 @@ I hope this platform helps other students prepare better, build confidence, and 
 
 <p align="center">
   ⭐ If you find MockMate AI useful, consider giving this project a star on GitHub!
-</p><img width="1920" height="909" alt="G" src="https://github.com/user-attachments/assets/0343307c-028f-4736-95e2-84840d562dfb" />
+
 
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.<img width="1920" height="926" alt="A" src="https://github.com/user-attachments/assets/f3271e25-c972-4cf5-8729-d36a80dfb991" />
+<img width="1920" height="915" alt="B" src="https://github.com/user-attachments/assets/26f85148-b212-41d7-9a17-c0dbb973bad5" />
+<img width="1904" height="898" alt="C" src="https://github.com/user-attachments/assets/f13fff98-938a-401c-940f-9350ba464c6a" />
+<img width="1920" height="902" alt="E" src="https://github.com/user-attachments/assets/cb8da03b-9b2c-4b28-973d-a421b00e748c" />
+
+
+
 
