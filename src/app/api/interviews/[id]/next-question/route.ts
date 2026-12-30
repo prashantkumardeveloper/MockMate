@@ -2,11 +2,9 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
+import { generateInterviewQuestionWithGemini } from "@/lib/gemini";
 import {
-  generateInterviewQuestionWithGemini,
-  getSafeErrorSummary,
-} from "@/lib/gemini";
-import {
+  handleInterviewRouteError,
   serializeInterview,
   serializeInterviewQuestion,
 } from "@/lib/interview-service";
@@ -135,24 +133,11 @@ export async function POST(_request: Request, context: RouteContext) {
       },
     });
   } catch (error) {
-    console.error(
-      "POST /api/interviews/[id]/next-question error:",
-      getSafeErrorSummary(error)
-    );
-    const message =
-      error instanceof Error && error.message.includes("GEMINI_API_KEY")
-        ? "AI question generation is not configured. Missing GEMINI_API_KEY."
-        : "Failed to generate the next interview question. Please try again.";
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: {
-          code: "NEXT_QUESTION_FAILED",
-          message,
-        },
-      },
-      { status: 500 }
+    return handleInterviewRouteError(
+      error,
+      "POST /api/interviews/[id]/next-question",
+      "NEXT_QUESTION_FAILED",
+      "Failed to generate the next interview question. Please try again."
     );
   }
 }

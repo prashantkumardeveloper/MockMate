@@ -46,6 +46,8 @@ function getMicBadgeProps(status: MicStatus): {
   switch (status) {
     case "listening":
       return { label: "Listening", variant: "success" };
+    case "muted":
+      return { label: "Mic Muted", variant: "warning" };
     case "ready":
       return { label: "Mic Ready", variant: "accent" };
     case "denied":
@@ -371,6 +373,17 @@ export function InterviewSessionView({
               )}
               {micBadge.label}
             </Badge>
+            {tts.isSpeaking && (
+              <Badge variant="accent">
+                <Volume2 className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                AI Speaking
+              </Badge>
+            )}
+            {isBusy && (
+              <Badge variant="warning">
+                Processing...
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -490,11 +503,16 @@ export function InterviewSessionView({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() =>
-                      tts.isSpeaking
-                        ? tts.stop()
-                        : tts.speak(currentQuestion.prompt)
-                    }
+                    onClick={() => {
+                      if (tts.isSpeaking) {
+                        tts.stop();
+                      } else {
+                        if (speech.isListening) {
+                          speech.stopListening();
+                        }
+                        tts.speak(currentQuestion.prompt);
+                      }
+                    }}
                   >
                     {tts.isSpeaking ? (
                       <>
@@ -558,7 +576,7 @@ export function InterviewSessionView({
               </div>
 
               {effectiveInputMode === "voice" && speech.isSupported && (
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
                   {speech.isListening && (
                     <div
                       className="flex h-5 items-end gap-1"
@@ -571,18 +589,52 @@ export function InterviewSessionView({
                     </div>
                   )}
 
+                  {(speech.isListening || speech.isMuted) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => speech.toggleMute()}
+                    >
+                      {speech.isMuted ? (
+                        <>
+                          <Mic className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                          Unmute
+                        </>
+                      ) : (
+                        <>
+                          <MicOff className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                          Mute
+                        </>
+                      )}
+                    </Button>
+                  )}
+
                   <Button
                     type="button"
-                    variant={speech.isListening ? "danger" : "secondary"}
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() =>
-                      speech.isListening
-                        ? speech.stopListening()
-                        : void speech.startListening()
+                    variant={
+                      speech.isListening || speech.isMuted
+                        ? "danger"
+                        : "secondary"
                     }
+                    size="sm"
+                    isLoading={speech.micStatus === "checking"}
+                    disabled={
+                      isBusy || speech.micStatus === "checking"
+                    }
+                    onClick={() => {
+                      if (speech.isListening || speech.isMuted) {
+                        speech.stopListening();
+                      } else {
+                        tts.stop();
+                        void speech.startListening();
+                      }
+                    }}
                   >
-                    {speech.isListening ? (
+                    {speech.micStatus === "checking" ? (
+                      "Requesting Mic..."
+                    ) : speech.isListening || speech.isMuted ? (
                       <>
                         <Square className="h-3.5 w-3.5" aria-hidden="true" />
                         Stop Recording
@@ -598,13 +650,21 @@ export function InterviewSessionView({
               )}
             </div>
 
-            {/* Live Interim Transcript Indicator */}
+            {/* Live Interim Transcript / Muted Indicator */}
             {speech.isListening && (
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-xs text-emerald-200">
                 <span className="font-semibold uppercase tracking-wider text-emerald-400">
                   Live Speech:
                 </span>{" "}
                 {speech.interimTranscript || "Listening... speak clearly."}
+              </div>
+            )}
+            {speech.isMuted && (
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-200">
+                <span className="font-semibold uppercase tracking-wider text-amber-400">
+                  Muted:
+                </span>{" "}
+                Microphone is paused. Click Unmute to continue speaking or Stop Recording to finish.
               </div>
             )}
 

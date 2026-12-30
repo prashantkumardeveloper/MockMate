@@ -1,3 +1,6 @@
+import { NextResponse } from "next/server";
+import { DbConfigurationError, getSafeDbErrorSummary } from "@/lib/db";
+import { GeminiRequestError, getSafeErrorSummary } from "@/lib/gemini";
 import type { IInterview, IInterviewQuestion } from "@/models/Interview";
 import type {
   ClientInterviewQuestion,
@@ -74,4 +77,60 @@ export function serializeInterview(
       : undefined,
     createdAt: new Date(doc.createdAt).toISOString(),
   };
+}
+
+/**
+ * Map Gemini AI and MongoDB errors into safe, actionable HTTP responses for interview routes.
+ */
+export function handleInterviewRouteError(
+  error: unknown,
+  logContext: string,
+  fallbackCode: string,
+  fallbackMessage: string
+): NextResponse {
+  if (error instanceof GeminiRequestError) {
+    console.error(`${logContext} Gemini error:`, getSafeErrorSummary(error));
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: error.code,
+          message: error.message,
+        },
+      },
+      { status: error.status }
+    );
+  }
+
+  const dbSafe = getSafeDbErrorSummary(error);
+  if (
+    error instanceof DbConfigurationError ||
+    dbSafe.errorName === "MongooseServerSelectionError" ||
+    dbSafe.errorName === "MongoServerSelectionError"
+  ) {
+    console.error(`${logContext} DB error:`, dbSafe);
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: "DB_UNAVAILABLE",
+          message:
+            "Database is temporarily unavailable. Please try again in a moment.",
+        },
+      },
+      { status: 503 }
+    );
+  }
+
+  console.error(`${logContext}:`, getSafeErrorSummary(error));
+  return NextResponse.json(
+    {
+      success: false,
+      error: {
+        code: fallbackCode,
+        message: fallbackMessage,
+      },
+    },
+    { status: 500 }
+  );
 }
