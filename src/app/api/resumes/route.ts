@@ -2,9 +2,8 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
-import { getSafeErrorSummary } from "@/lib/gemini";
-import { PdfValidationError } from "@/lib/pdf";
 import {
+  handleResumeRouteError,
   parseResumeFormData,
   processUploadedResumeFile,
   serializeResume,
@@ -134,34 +133,6 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error) {
-    if (error instanceof PdfValidationError) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: {
-            code: error.code,
-            message: error.message,
-          },
-        },
-        { status: 400 }
-      );
-    }
-
-    console.error("Resume upload/analysis error:", getSafeErrorSummary(error));
-    const message =
-      error instanceof Error && error.message.includes("GEMINI_API_KEY")
-        ? "AI resume analysis is not configured. Missing GEMINI_API_KEY."
-        : "Failed to parse and analyze your resume. Please try again.";
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: {
-          code: "RESUME_PROCESS_FAILED",
-          message,
-        },
-      },
-      { status: 500 }
-    );
+    return handleResumeRouteError(error, "POST /api/resumes");
   }
 }

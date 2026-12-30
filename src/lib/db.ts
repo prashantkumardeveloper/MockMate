@@ -195,6 +195,20 @@ export async function connectDB(): Promise<Mongoose> {
 
   try {
     cached.conn = await cached.promise;
+    if (mongoose.connection.readyState !== 1) {
+      cached.promise = null;
+      cached.conn = null;
+      cached.promise = mongoose.connect(parsed.uri, {
+        bufferCommands: false,
+        maxPoolSize: 10,
+        minPoolSize: 0,
+        serverSelectionTimeoutMS: 10000,
+        connectTimeoutMS: 10000,
+        socketTimeoutMS: 45000,
+        ...(parsed.hasDatabaseName ? {} : { dbName: "mockmate" }),
+      });
+      cached.conn = await cached.promise;
+    }
   } catch (error) {
     cached.promise = null;
     cached.conn = null;

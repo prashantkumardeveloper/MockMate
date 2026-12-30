@@ -26,13 +26,28 @@ export const VERIFIED_GEMINI_MODELS = [
 ] as const;
 
 const MODEL_CACHE_TTL_MS = 15 * 60 * 1000;
+const PER_ATTEMPT_TIMEOUT_MS = 15000;
 let cachedResolvedModel: { name: string; expiresAt: number } | null = null;
+
+export class GeminiRequestError extends Error {
+  code: string;
+  status: number;
+
+  constructor(code: string, status: number, message: string) {
+    super(message);
+    this.name = "GeminiRequestError";
+    this.code = code;
+    this.status = status;
+  }
+}
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error(
-      "GEMINI_API_KEY environment variable is missing. Configure it in .env.local or your deployment settings."
+    throw new GeminiRequestError(
+      "MISSING_API_KEY",
+      500,
+      "AI resume analysis is not configured. Missing GEMINI_API_KEY."
     );
   }
   return new GoogleGenAI({ apiKey });
@@ -67,18 +82,91 @@ export function getSafeErrorSummary(error: unknown): {
   };
 }
 
-function isModelNotFoundError(error: unknown): boolean {
-  if (error instanceof ApiError && error.status === 404) {
-    return true;
+function getErrorStatus(error: unknown): number | undefined {
+  if (error instanceof ApiError) {
+    return error.status;
   }
   const status = (error as { status?: unknown })?.status;
-  if (status === 404) {
+  return typeof status === "number" ? status : undefined;
+}
+
+function isModelNotFoundError(error: unknown): boolean {
+  if (getErrorStatus(error) === 404) {
     return true;
   }
   if (error instanceof Error) {
     return /\b404\b|not found|no longer available/i.test(error.message);
   }
   return false;
+}
+
+function isAuthError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  return status === 401 || status === 403;
+}
+
+function isRateLimitError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  if (status === 429) return true;
+  return (
+    error instanceof Error &&
+    /\b429\b|RESOURCE_EXHAUSTED|quota|rate limit/i.test(error.message)
+  );
+}
+
+function isTransientOrOverloadError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  if (status === 500 || status === 502 || status === 503 || status === 504 || status === 408) {
+    return true;
+  }
+  if (error instanceof Error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") {
+      return true;
+    }
+    return /UNAVAILABLE|high demand|overloaded|timed out|timeout|ECONNRESET|ETIMEDOUT|fetch failed/i.test(
+      error.message
+    );
+  }
+  return false;
+}
+
+function toUserFacingGeminiError(
+  error: unknown,
+  contextLabel: string
+): GeminiRequestError {
+  if (error instanceof GeminiRequestError) {
+    return error;
+  }
+  if (isAuthError(error)) {
+    return new GeminiRequestError(
+      "AI_AUTH_ERROR",
+      502,
+      "AI service authentication failed. Please verify the Gemini API key."
+    );
+  }
+  if (isRateLimitError(error)) {
+    return new GeminiRequestError(
+      "AI_RATE_LIMITED",
+      429,
+      "AI service rate limit reached. Please wait a moment and try again."
+    );
+  }
+  if (isTransientOrOverloadError(error)) {
+    return new GeminiRequestError(
+      "AI_TEMPORARILY_UNAVAILABLE",
+      503,
+      "AI models are currently experiencing high demand. Please try again in a few seconds."
+    );
+  }
+  return new GeminiRequestError(
+    "AI_GENERATION_FAILED",
+    502,
+    `AI failed during ${contextLabel}. Please try again.`
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function normalizeModelId(name: string): string {
@@ -187,13 +275,16 @@ async function generateStructuredJson<T>(options: {
             temperature: options.temperature,
             responseMimeType: "application/json",
             responseSchema: options.schema,
+            abortSignal: AbortSignal.timeout(PER_ATTEMPT_TIMEOUT_MS),
           },
         });
 
         const text = response.text;
         if (!text) {
-          throw new Error(
-            `Gemini returned an empty response during ${options.contextLabel}.`
+          throw new GeminiRequestError(
+            "AI_EMPTY_RESPONSE",
+            502,
+            `AI returned an empty response during ${options.contextLabel}.`
           );
         }
 
@@ -201,8 +292,10 @@ async function generateStructuredJson<T>(options: {
         try {
           parsedJson = JSON.parse(text);
         } catch {
-          throw new Error(
-            `Gemini returned invalid JSON during ${options.contextLabel}.`
+          throw new GeminiRequestError(
+            "AI_INVALID_JSON",
+            502,
+            `AI returned malformed JSON during ${options.contextLabel}.`
           );
         }
 
@@ -223,14 +316,25 @@ async function generateStructuredJson<T>(options: {
           message: safe.message,
         });
 
-        if (isModelNotFoundError(error)) {
+        // Auth errors won't recover on another model
+        if (isAuthError(error)) {
+          throw toUserFacingGeminiError(error, options.contextLabel);
+        }
+
+        // Fall back to next verified model on 404, 503 overload, timeout, or 429 rate-limit
+        if (
+          isModelNotFoundError(error) ||
+          isTransientOrOverloadError(error) ||
+          isRateLimitError(error)
+        ) {
           if (cachedResolvedModel?.name === model) {
             cachedResolvedModel = null;
           }
+          await sleep(200);
           continue;
         }
 
-        throw error;
+        throw toUserFacingGeminiError(error, options.contextLabel);
       }
     }
     return null;
@@ -242,7 +346,7 @@ async function generateStructuredJson<T>(options: {
     return initialResult;
   }
 
-  // 2. If all initial candidates returned 404, query available models for this API key
+  // 2. If initial candidates failed (e.g. 404 or 503), discover active models for this API key
   const discoveredModels = await discoverCompatibleModels(ai);
   if (discoveredModels.length > 0) {
     const discoveredResult = await tryModels(discoveredModels);
@@ -251,12 +355,7 @@ async function generateStructuredJson<T>(options: {
     }
   }
 
-  throw (
-    lastError ??
-    new Error(
-      `No compatible Gemini model available for ${options.contextLabel}.`
-    )
-  );
+  throw toUserFacingGeminiError(lastError, options.contextLabel);
 }
 
 const resumeResponseSchema: Schema = {

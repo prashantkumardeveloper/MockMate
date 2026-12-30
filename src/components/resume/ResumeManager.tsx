@@ -114,6 +114,7 @@ export function ResumeManager({
         : "/api/resumes";
 
       xhr.open(method, url);
+      xhr.timeout = 60000;
 
       xhr.upload.addEventListener("progress", (event) => {
         if (event.lengthComputable) {
@@ -147,8 +148,22 @@ export function ResumeManager({
             );
           }
         } catch {
-          reject(new Error("Unexpected server response while processing PDF."));
+          reject(
+            new Error(
+              xhr.status === 504
+                ? "AI analysis timed out. Please try again in a few seconds."
+                : "Unexpected server response while processing PDF."
+            )
+          );
         }
+      });
+
+      xhr.addEventListener("timeout", () => {
+        reject(
+          new Error(
+            "The analysis request timed out. Please retry in a few seconds."
+          )
+        );
       });
 
       xhr.addEventListener("error", () => {
@@ -160,7 +175,7 @@ export function ResumeManager({
   }
 
   async function handleFileSelected(file: File | undefined) {
-    if (!file) return;
+    if (!file || stage === "uploading" || stage === "analyzing") return;
 
     setErrorMessage(null);
     setStatusMessage(null);

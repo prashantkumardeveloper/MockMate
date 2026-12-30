@@ -1,4 +1,10 @@
-import { analyzeResumeWithGemini } from "@/lib/gemini";
+import { NextResponse } from "next/server";
+import { DbConfigurationError, getSafeDbErrorSummary } from "@/lib/db";
+import {
+  analyzeResumeWithGemini,
+  GeminiRequestError,
+  getSafeErrorSummary,
+} from "@/lib/gemini";
 import {
   extractTextFromPdfBuffer,
   PdfValidationError,
@@ -101,4 +107,71 @@ export function serializeResume(doc: {
     createdAt: new Date(doc.createdAt).toISOString(),
     updatedAt: new Date(doc.updatedAt).toISOString(),
   };
+}
+
+/**
+ * Map PDF, Gemini AI, and MongoDB errors into safe, actionable HTTP responses.
+ */
+export function handleResumeRouteError(
+  error: unknown,
+  logContext: string
+): NextResponse {
+  if (error instanceof PdfValidationError) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: error.code,
+          message: error.message,
+        },
+      },
+      { status: 400 }
+    );
+  }
+
+  if (error instanceof GeminiRequestError) {
+    console.error(`${logContext} Gemini error:`, getSafeErrorSummary(error));
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: error.code,
+          message: error.message,
+        },
+      },
+      { status: error.status }
+    );
+  }
+
+  const dbSafe = getSafeDbErrorSummary(error);
+  if (
+    error instanceof DbConfigurationError ||
+    dbSafe.errorName === "MongooseServerSelectionError" ||
+    dbSafe.errorName === "MongoServerSelectionError"
+  ) {
+    console.error(`${logContext} DB error:`, dbSafe);
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: "DB_UNAVAILABLE",
+          message:
+            "Database is temporarily unavailable while saving your resume. Please try again.",
+        },
+      },
+      { status: 503 }
+    );
+  }
+
+  console.error(`${logContext}:`, getSafeErrorSummary(error));
+  return NextResponse.json(
+    {
+      success: false,
+      error: {
+        code: "RESUME_PROCESS_FAILED",
+        message: "Failed to parse and analyze your resume. Please try again.",
+      },
+    },
+    { status: 500 }
+  );
 }

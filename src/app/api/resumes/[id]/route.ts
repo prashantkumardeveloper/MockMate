@@ -2,9 +2,8 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
-import { getSafeErrorSummary } from "@/lib/gemini";
-import { PdfValidationError } from "@/lib/pdf";
 import {
+  handleResumeRouteError,
   parseResumeFormData,
   processUploadedResumeFile,
   serializeResume,
@@ -141,27 +140,7 @@ export async function PUT(request: Request, context: RouteContext) {
       },
     });
   } catch (error) {
-    if (error instanceof PdfValidationError) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: { code: error.code, message: error.message },
-        },
-        { status: 400 }
-      );
-    }
-
-    console.error("PUT /api/resumes/[id] error:", getSafeErrorSummary(error));
-    return NextResponse.json(
-      {
-        success: false,
-        error: {
-          code: "REPLACE_FAILED",
-          message: "Unable to replace and re-analyze this resume.",
-        },
-      },
-      { status: 500 }
-    );
+    return handleResumeRouteError(error, "PUT /api/resumes/[id]");
   }
 }
 
